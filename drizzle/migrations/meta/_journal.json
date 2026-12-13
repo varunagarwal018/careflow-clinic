@@ -8,6 +8,13 @@
       "when": 1797137199123,
       "tag": "0000_clinic_booking_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797138887042,
+      "tag": "0001_clinic_atomic_emergency_and_capacity",
+      "breakpoints": true
     }
   ]
 }

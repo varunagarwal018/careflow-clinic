@@ -70,29 +70,74 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-primary-soft: var(--primary-soft);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-wa-header: var(--wa-header);
+  --color-wa-header-foreground: var(--wa-header-foreground);
+  --color-wa-wallpaper: var(--wa-wallpaper);
+  --color-wa-out: var(--wa-out);
+  --color-wa-in: var(--wa-in);
+  --color-wa-ink: var(--wa-ink);
+  --color-wa-meta: var(--wa-meta);
+  --color-wa-accent: var(--wa-accent);
+  --color-wa-tick: var(--wa-tick);
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --shadow-soft: var(--elevation-soft);
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
+  --radius: 0.75rem;
+  --background: oklch(0.972 0.008 205);
+  --foreground: oklch(0.22 0.035 235);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
+  --card-foreground: oklch(0.22 0.035 235);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
+  --popover-foreground: oklch(0.22 0.035 235);
+  --primary: oklch(0.43 0.085 205);
+  --primary-foreground: oklch(0.99 0.004 205);
+  --primary-soft: oklch(0.94 0.03 200);
+  --secondary: oklch(0.945 0.012 210);
+  --secondary-foreground: oklch(0.28 0.04 230);
+  --muted: oklch(0.95 0.01 210);
+  --muted-foreground: oklch(0.5 0.03 230);
+  --accent: oklch(0.93 0.03 195);
+  --accent-foreground: oklch(0.28 0.06 210);
+  --destructive: oklch(0.56 0.22 27);
+  --destructive-foreground: oklch(0.99 0.004 27);
+  --destructive-soft: oklch(0.955 0.03 25);
+  --success: oklch(0.56 0.13 155);
+  --success-foreground: oklch(0.99 0.004 155);
+  --success-soft: oklch(0.95 0.04 155);
+  --warning: oklch(0.62 0.14 65);
+  --warning-foreground: oklch(0.99 0.004 65);
+  --warning-soft: oklch(0.96 0.05 85);
+  --info: oklch(0.55 0.13 250);
+  --info-foreground: oklch(0.99 0.004 250);
+  --info-soft: oklch(0.95 0.03 250);
+  --border: oklch(0.905 0.012 215);
+  --input: oklch(0.88 0.015 215);
+  --ring: oklch(0.6 0.08 205);
+  /* WhatsApp simulator */
+  --wa-header: oklch(0.42 0.075 172);
+  --wa-header-foreground: oklch(0.99 0.004 172);
+  --wa-wallpaper: oklch(0.925 0.018 85);
+  --wa-out: oklch(0.935 0.085 140);
+  --wa-in: oklch(1 0 0);
+  --wa-ink: oklch(0.24 0.02 200);
+  --wa-meta: oklch(0.55 0.02 200);
+  --wa-accent: oklch(0.62 0.15 160);
+  --wa-tick: oklch(0.68 0.14 235);
+  --elevation-soft: 0 1px 2px oklch(0.22 0.035 235 / 6%), 0 8px 24px -12px oklch(0.22 0.035 235 / 18%);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -108,42 +153,6 @@
   --sidebar-ring: oklch(0.704 0.04 256.788);
 }
 
-.dark {
-  color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
-}
-
 @layer base {
   * {
     border-color: var(--color-border);
@@ -152,5 +161,31 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    font-family: var(--font-sans);
   }
+}
+
+/* Subtle dotted wallpaper behind the chat, like WhatsApp's doodle background. */
+@utility wa-wallpaper {
+  background-color: var(--wa-wallpaper);
+  background-image: radial-gradient(color-mix(in oklab, var(--wa-ink) 7%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+@keyframes typing-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+
+@utility typing-dot {
+  animation: typing-dot 1.2s infinite ease-in-out;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--destructive) 45%, transparent); }
+  100% { box-shadow: 0 0 0 10px color-mix(in oklab, var(--destructive) 0%, transparent); }
+}
+
+@utility pulse-ring {
+  animation: pulse-ring 1.8s infinite;
 }

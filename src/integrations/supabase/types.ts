@@ -163,6 +163,7 @@ export type Database = {
       }
       emergency_events: {
         Row: {
+          blocked_ranges: NonNullable<Json>
           blocked_slots: NonNullable<Json>
           created_at: string
           date: string
@@ -173,6 +174,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          blocked_ranges?: NonNullable<Json>
           blocked_slots?: NonNullable<Json>
           created_at?: string
           date: string
@@ -182,6 +184,7 @@ export type Database = {
           scope: string
         }
         Update: {
+          blocked_ranges?: NonNullable<Json>
           blocked_slots?: NonNullable<Json>
           created_at?: string
           date?: string
@@ -237,7 +240,6 @@ export type Database = {
     Functions: {
       clinic_book: {
         Args: {
-          p_capacity: number
           p_date: string
           p_end: string
           p_name: string
@@ -248,17 +250,24 @@ export type Database = {
         Returns: Json
       }
       clinic_move: {
-        Args: {
-          p_capacity: number
-          p_date: string
-          p_end: string
-          p_id: string
-          p_start: string
-        }
+        Args: { p_date: string; p_end: string; p_id: string; p_start: string }
         Returns: Json
       }
       clinic_set_status: {
-        Args: { p_capacity: number; p_id: string; p_status: string }
+        Args: { p_id: string; p_status: string }
+        Returns: Json
+      }
+      clinic_slot_blocked: {
+        Args: { p_date: string; p_end: string; p_start: string }
+        Returns: boolean
+      }
+      clinic_trigger_emergency: {
+        Args: {
+          p_date: string
+          p_ranges: Json
+          p_reason: string
+          p_scope: string
+        }
         Returns: Json
       }
     }
