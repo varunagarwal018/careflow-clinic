@@ -99,16 +99,38 @@ function asObject(value: Json | null | undefined): Record<string, Json | undefin
 // ---------- context ----------
 
 export type ClinicContext = {
+  clinicId: string;
+  slug: string;
   settings: ClinicSettings;
   weekly: WeeklyDay[];
   today: string;
   nowTime: string;
 };
 
-export async function loadContext(): Promise<ClinicContext> {
+/** The signed-in doctor's clinic, created on first use from the names given at sign-up. */
+export async function clinicForOwner(userId: string, metadata: unknown): Promise<string> {
+  const meta = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>) : {};
+  const text = (key: string) => (typeof meta[key] === "string" ? (meta[key] as string).slice(0, 80) : "");
+  const { data, error } = await supabaseAdmin.rpc("clinic_ensure", {
+    p_owner: userId,
+    p_name: text("clinic_name"),
+    p_doctor: text("doctor_name"),
+  });
+  if (error || !data) dbError("ensure clinic", error);
+  return (data as unknown as { clinic_id: string }).clinic_id;
+}
+
+/** The clinic behind a public chat link, or null when the link is unknown. */
+export async function clinicBySlug(slug: string): Promise<{ id: string; owner_id: string | null } | null> {
+  const { data, error } = await supabaseAdmin.from("clinics").select("id, owner_id").eq("slug", slug).maybeSingle();
+  if (error) dbError("find clinic", error);
+  return data;
+}
+
+export async function loadContext(clinicId: string): Promise<ClinicContext> {
   const [settingsRes, weeklyRes] = await Promise.all([
-    supabaseAdmin.from("clinic_settings").select("*").eq("id", 1).maybeSingle(),
-    supabaseAdmin.from("weekly_schedules").select("*").order("day_of_week"),
+    supabaseAdmin.from("clinics").select("*").eq("id", clinicId).maybeSingle(),
+    supabaseAdmin.from("weekly_schedules").select("*").eq("clinic_id", clinicId).order("day_of_week"),
   ]);
   if (settingsRes.error || !settingsRes.data) dbError("load settings", settingsRes.error);
   if (weeklyRes.error) dbError("load weekly schedule", weeklyRes.error);
@@ -127,7 +149,7 @@ export async function loadContext(): Promise<ClinicContext> {
     shifts: parseShifts(w.shifts_json),
   }));
   const now = nowInTimezone(settings.timezone);
-  return { settings, weekly, today: now.date, nowTime: now.time };
+  return { clinicId, slug: s.slug, settings, weekly, today: now.date, nowTime: now.time };
 }
 
 type RangeData = { days: Map<string, DayView>; bookings: Booking[] };
@@ -135,11 +157,11 @@ type RangeData = { days: Map<string, DayView>; bookings: Booking[] };
 /** Day views for every date from..to (inclusive), built from three queries. */
 async function loadRange(ctx: ClinicContext, from: string, to: string): Promise<RangeData> {
   const [overridesRes, emergenciesRes, bookingsRes] = await Promise.all([
-    supabaseAdmin.from("date_overrides").select("*").gte("date", from).lte("date", to),
-    supabaseAdmin.from("emergency_events").select("*").gte("date", from).lte("date", to).eq("is_active", true),
+    supabaseAdmin.from("date_overrides").select("*").eq("clinic_id", ctx.clinicId).gte("date", from).lte("date", to),
+    supabaseAdmin.from("emergency_events").select("*").eq("clinic_id", ctx.clinicId).gte("date", from).lte("date", to).eq("is_active", true),
     supabaseAdmin
       .from("bookings")
-      .select("*")
+      .select("*").eq("clinic_id", ctx.clinicId)
       .gte("date", from)
       .lte("date", to)
       .order("slot_start_time")
@@ -215,8 +237,8 @@ function toOption(date: string, slot: SlotView): SlotOption {
 
 // ---------- availability ----------
 
-export async function getClinicInfo() {
-  const ctx = await loadContext();
+export async function getClinicInfo(clinicId: string) {
+  const ctx = await loadContext(clinicId);
   const { settings, weekly } = ctx;
   return {
     clinic_name: settings.name,
@@ -243,11 +265,11 @@ export async function getClinicInfo() {
   };
 }
 
-export async function getAvailableSlots(date: string) {
+export async function getAvailableSlots(clinicId: string, date: string) {
   if (!isValidDate(date)) {
     return { error: "INVALID_DATE", message: "Date must be a real calendar date in YYYY-MM-DD format." };
   }
-  const ctx = await loadContext();
+  const ctx = await loadContext(clinicId);
   const latest = addDays(ctx.today, ctx.settings.booking_window_days);
   if (date < ctx.today) {
     return { error: "DATE_IN_PAST", message: `That date has passed. Today is ${ctx.today}.` };
@@ -316,16 +338,16 @@ function rpcResult(data: Json | null): RpcResult {
   return (data ?? { ok: false, error: "UNKNOWN" }) as unknown as RpcResult;
 }
 
-async function upsertPatient(phone: string, name: string | null) {
-  const { data } = await supabaseAdmin.from("patients").select("phone, name").eq("phone", phone).maybeSingle();
+async function upsertPatient(clinicId: string, phone: string, name: string | null) {
+  const { data } = await supabaseAdmin.from("patients").select("phone, name").eq("clinic_id", clinicId).eq("phone", phone).maybeSingle();
   if (!data) {
-    await supabaseAdmin.from("patients").insert({ phone, name });
+    await supabaseAdmin.from("patients").insert({ clinic_id: clinicId, phone, name });
   } else if (!data.name && name) {
-    await supabaseAdmin.from("patients").update({ name }).eq("phone", phone);
+    await supabaseAdmin.from("patients").update({ name }).eq("clinic_id", clinicId).eq("phone", phone);
   }
 }
 
-export async function bookAppointment(input: {
+export async function bookAppointment(clinicId: string, input: {
   patient_name: string;
   patient_phone: string;
   date: string;
@@ -340,7 +362,7 @@ export async function bookAppointment(input: {
   if (!isValidDate(date)) return fail("INVALID_DATE", "Date must be in YYYY-MM-DD format.");
   if (!TIME_RE.test(start)) return fail("INVALID_TIME", "Slot start time must be in 24-hour HH:MM format.");
 
-  const ctx = await loadContext();
+  const ctx = await loadContext(clinicId);
   // Walk-ins are added by the receptionist, so the patient booking window does not limit them.
   const horizon = source === "AI_WHATSAPP" ? ctx.settings.booking_window_days : Math.max(ctx.settings.booking_window_days, 14);
   if (date < ctx.today) return fail("DATE_IN_PAST", "That date has already passed.");
@@ -378,6 +400,7 @@ export async function bookAppointment(input: {
   }
 
   const { data, error } = await supabaseAdmin.rpc("clinic_book", {
+    p_clinic: clinicId,
     p_name: name,
     p_phone: phone,
     p_date: date,
@@ -388,7 +411,7 @@ export async function bookAppointment(input: {
   if (error) dbError("book", error);
   const result = rpcResult(data);
   if (result.ok && result.booking) {
-    await upsertPatient(phone, name);
+    await upsertPatient(clinicId, phone, name);
     return { ok: true, booking: result.booking };
   }
   if (result.error === "DUPLICATE") {
@@ -407,9 +430,9 @@ export async function bookAppointment(input: {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Accepts the database id or the token code patients see (e.g. CC-1042). */
-export async function findBooking(idOrToken: string): Promise<Booking | null> {
+export async function findBooking(clinicId: string, idOrToken: string): Promise<Booking | null> {
   const value = idOrToken.trim();
-  const query = supabaseAdmin.from("bookings").select("*");
+  const query = supabaseAdmin.from("bookings").select("*").eq("clinic_id", clinicId);
   const { data, error } = UUID_RE.test(value)
     ? await query.eq("id", value).maybeSingle()
     : await query.eq("token_code", value.toUpperCase()).maybeSingle();
@@ -417,11 +440,11 @@ export async function findBooking(idOrToken: string): Promise<Booking | null> {
   return (data as Booking | null) ?? null;
 }
 
-export async function getPatientBookings(phone: string): Promise<Booking[]> {
-  const ctx = await loadContext();
+export async function getPatientBookings(clinicId: string, phone: string): Promise<Booking[]> {
+  const ctx = await loadContext(clinicId);
   const { data, error } = await supabaseAdmin
     .from("bookings")
-    .select("*")
+    .select("*").eq("clinic_id", clinicId)
     .eq("patient_phone", phone.trim())
     .gte("date", ctx.today)
     .in("status", ["CONFIRMED", "CHECKED_IN", "PENDING_RESCHEDULE"])
@@ -433,10 +456,10 @@ export async function getPatientBookings(phone: string): Promise<Booking[]> {
   );
 }
 
-async function resolveEmergencyMessage(bookingId: string, resolution: "RESCHEDULED" | "CANCELLED", detail: string) {
+async function resolveEmergencyMessage(clinicId: string, bookingId: string, resolution: "RESCHEDULED" | "CANCELLED", detail: string) {
   const { data } = await supabaseAdmin
     .from("chat_messages")
-    .select("id, metadata_json")
+    .select("id, metadata_json").eq("clinic_id", clinicId)
     .eq("sender", "SYSTEM_EMERGENCY")
     .eq("metadata_json->>booking_id", bookingId);
   for (const row of data ?? []) {
@@ -445,11 +468,12 @@ async function resolveEmergencyMessage(bookingId: string, resolution: "RESCHEDUL
     await supabaseAdmin
       .from("chat_messages")
       .update({ metadata_json: { ...meta, resolution, resolution_detail: detail } })
+      .eq("clinic_id", clinicId)
       .eq("id", row.id);
   }
 }
 
-export async function rescheduleAppointment(input: {
+export async function rescheduleAppointment(clinicId: string, input: {
   booking_id: string;
   new_date: string;
   new_slot_start_time: string;
@@ -461,7 +485,7 @@ export async function rescheduleAppointment(input: {
   const { new_date: date, new_slot_start_time: start } = input;
   if (!isValidDate(date)) return fail("INVALID_DATE", "Date must be in YYYY-MM-DD format.");
   if (!TIME_RE.test(start)) return fail("INVALID_TIME", "Slot start time must be in 24-hour HH:MM format.");
-  const booking = await findBooking(input.booking_id);
+  const booking = await findBooking(clinicId, input.booking_id);
   if (!booking || (input.phone && booking.patient_phone !== input.phone)) {
     return fail("NOT_FOUND", "No booking with that ID was found for this patient.");
   }
@@ -469,7 +493,7 @@ export async function rescheduleAppointment(input: {
   if (booking.status !== "CONFIRMED" && !wasPending) {
     return fail("NOT_MOVABLE", `This booking is ${booking.status.toLowerCase().replace("_", " ")} and cannot be moved.`);
   }
-  const ctx = await loadContext();
+  const ctx = await loadContext(clinicId);
   const horizon = input.ignoreWindow ? 30 : ctx.settings.booking_window_days;
   if (date < ctx.today) return fail("DATE_IN_PAST", "That date has already passed.");
   if (!input.ignoreWindow && date > addDays(ctx.today, ctx.settings.booking_window_days)) {
@@ -500,6 +524,7 @@ export async function rescheduleAppointment(input: {
     );
   }
   const { data, error } = await supabaseAdmin.rpc("clinic_move", {
+    p_clinic: clinicId,
     p_id: booking.id,
     p_date: date,
     p_start: slot.start,
@@ -509,7 +534,7 @@ export async function rescheduleAppointment(input: {
   const result = rpcResult(data);
   if (result.ok && result.booking) {
     if (wasPending) {
-      await resolveEmergencyMessage(booking.id, "RESCHEDULED", `${formatDate(date)}, ${formatTime(slot.start)}`);
+      await resolveEmergencyMessage(clinicId, booking.id, "RESCHEDULED", `${formatDate(date)}, ${formatTime(slot.start)}`);
     }
     return { ok: true, booking: result.booking };
   }
@@ -527,17 +552,18 @@ export async function rescheduleAppointment(input: {
   return fail("NOT_MOVABLE", "This booking can no longer be moved.");
 }
 
-export async function setBookingStatus(input: {
+export async function setBookingStatus(clinicId: string, input: {
   booking_id: string;
   status: BookingStatus;
   phone?: string;
 }): Promise<BookingResult> {
-  const booking = await findBooking(input.booking_id);
+  const booking = await findBooking(clinicId, input.booking_id);
   if (!booking || (input.phone && booking.patient_phone !== input.phone)) {
     return fail("NOT_FOUND", "No booking with that ID was found for this patient.");
   }
   if (booking.status === input.status) return { ok: true, booking };
   const { data, error } = await supabaseAdmin.rpc("clinic_set_status", {
+    p_clinic: clinicId,
     p_id: booking.id,
     p_status: input.status,
   });
@@ -545,7 +571,7 @@ export async function setBookingStatus(input: {
   const result = rpcResult(data);
   if (result.ok && result.booking) {
     if (input.status === "CANCELLED" && booking.status === "PENDING_RESCHEDULE") {
-      await resolveEmergencyMessage(booking.id, "CANCELLED", "Appointment cancelled");
+      await resolveEmergencyMessage(clinicId, booking.id, "CANCELLED", "Appointment cancelled");
     }
     return { ok: true, booking: result.booking };
   }
@@ -558,8 +584,8 @@ export async function setBookingStatus(input: {
   return fail("NOT_FOUND", "That booking no longer exists.");
 }
 
-export async function cancelAppointment(input: { booking_id: string; phone?: string }): Promise<BookingResult> {
-  const booking = await findBooking(input.booking_id);
+export async function cancelAppointment(clinicId: string, input: { booking_id: string; phone?: string }): Promise<BookingResult> {
+  const booking = await findBooking(clinicId, input.booking_id);
   if (!booking || (input.phone && booking.patient_phone !== input.phone)) {
     return fail("NOT_FOUND", "No booking with that ID was found for this patient.");
   }
@@ -567,13 +593,13 @@ export async function cancelAppointment(input: { booking_id: string; phone?: str
   if (booking.status === "COMPLETED" || booking.status === "NO_SHOW") {
     return fail("NOT_CANCELLABLE", "This visit is already over and cannot be cancelled.");
   }
-  return setBookingStatus({ booking_id: booking.id, status: "CANCELLED" });
+  return setBookingStatus(clinicId, { booking_id: booking.id, status: "CANCELLED" });
 }
 
 // ---------- dashboard ----------
 
-export async function getDashboard(dateInput: string | null) {
-  const ctx = await loadContext();
+export async function getDashboard(clinicId: string, dateInput: string | null) {
+  const ctx = await loadContext(clinicId);
   const date = dateInput && isValidDate(dateInput) ? dateInput : ctx.today;
   const { days, bookings } = await loadRange(ctx, date, date);
   const day = days.get(date) as DayView;
@@ -598,6 +624,7 @@ export async function getDashboard(dateInput: string | null) {
     isOpen: day.isOpen,
     closedReason: day.closedReason,
     overrideNote: day.overrideNote,
+    slug: ctx.slug,
     emergencyActive: day.slots.some((s) => s.blocked),
     kpis: {
       totalBooked: active.length,
@@ -614,48 +641,57 @@ export async function getDashboard(dateInput: string | null) {
 
 // ---------- schedule & overrides ----------
 
-export async function getSchedule() {
-  const ctx = await loadContext();
+export async function getSchedule(clinicId: string) {
+  const ctx = await loadContext(clinicId);
   return { settings: ctx.settings, weekly: ctx.weekly };
 }
 
-export async function saveSchedule(input: {
-  slot_duration_mins: number;
-  max_patients_per_slot: number;
-  booking_window_days: number;
-  weekly: WeeklyDay[];
-}) {
+export async function saveSchedule(
+  clinicId: string,
+  input: {
+    name: string;
+    doctor_name: string;
+    slot_duration_mins: number;
+    max_patients_per_slot: number;
+    booking_window_days: number;
+    weekly: WeeklyDay[];
+  },
+) {
   const { error } = await supabaseAdmin
-    .from("clinic_settings")
+    .from("clinics")
     .update({
+      name: input.name,
+      doctor_name: input.doctor_name,
       slot_duration_mins: input.slot_duration_mins,
       max_patients_per_slot: input.max_patients_per_slot,
       booking_window_days: input.booking_window_days,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", 1);
+    .eq("id", clinicId);
   if (error) dbError("save settings", error);
   const { error: weeklyError } = await supabaseAdmin.from("weekly_schedules").upsert(
     input.weekly.map((day) => ({
+      clinic_id: clinicId,
       day_of_week: day.day_of_week,
       is_open: day.is_open,
       shifts_json: day.shifts as unknown as Json[],
     })),
+    { onConflict: "clinic_id,day_of_week" },
   );
   if (weeklyError) dbError("save weekly schedule", weeklyError);
   // Existing bookings are never removed by a rule change; say how many slots now exceed the limit.
-  const ctx = await loadContext();
+  const ctx = await loadContext(clinicId);
   const { days } = await loadRange(ctx, ctx.today, addDays(ctx.today, 14));
   let overfullSlots = 0;
   for (const day of days.values()) overfullSlots += day.slots.filter((s) => !s.past && s.bookedCount > s.capacity).length;
   return { ok: true as const, overfullSlots };
 }
 
-export async function listOverrides(): Promise<DateOverride[]> {
-  const ctx = await loadContext();
+export async function listOverrides(clinicId: string): Promise<DateOverride[]> {
+  const ctx = await loadContext(clinicId);
   const { data, error } = await supabaseAdmin
     .from("date_overrides")
-    .select("*")
+    .select("*").eq("clinic_id", clinicId)
     .gte("date", ctx.today)
     .order("date")
     .limit(200);
@@ -663,65 +699,68 @@ export async function listOverrides(): Promise<DateOverride[]> {
   return (data ?? []).map(toOverride);
 }
 
-export async function saveOverride(input: {
+export async function saveOverride(clinicId: string, input: {
   date: string;
   is_closed: boolean;
   custom_shifts: Shift[] | null;
   note: string;
 }) {
-  const ctx = await loadContext();
+  const ctx = await loadContext(clinicId);
   if (input.date < ctx.today) return fail("DATE_IN_PAST", "Pick today or a future date.");
   const { error } = await supabaseAdmin.from("date_overrides").upsert(
     {
+      clinic_id: clinicId,
       date: input.date,
       is_closed: input.is_closed,
       custom_shifts_json: input.is_closed ? null : (input.custom_shifts as unknown as Json),
       note: input.note.trim(),
     },
-    { onConflict: "date" },
+    { onConflict: "clinic_id,date" },
   );
   if (error) dbError("save override", error);
   // Tell the receptionist how many existing bookings sit on that date.
   const { count } = await supabaseAdmin
     .from("bookings")
-    .select("id", { count: "exact", head: true })
+    .select("id", { count: "exact", head: true }).eq("clinic_id", clinicId)
     .eq("date", input.date)
     .in("status", ["CONFIRMED", "CHECKED_IN"]);
   return { ok: true as const, existingBookings: count ?? 0 };
 }
 
-export async function deleteOverride(id: string) {
-  const { error } = await supabaseAdmin.from("date_overrides").delete().eq("id", id);
+export async function deleteOverride(clinicId: string, id: string) {
+  const { error } = await supabaseAdmin.from("date_overrides").delete().eq("clinic_id", clinicId).eq("id", id);
   if (error) dbError("delete override", error);
   return { ok: true as const };
 }
 
 // ---------- chat & patients ----------
 
-export async function listPatients() {
-  const { data, error } = await supabaseAdmin.from("patients").select("phone, name").order("created_at").limit(200);
+/** Every patient of the clinic, or only the given phone numbers when `phones` is set. */
+export async function listPatients(clinicId: string, phones?: string[]) {
+  if (phones && phones.length === 0) return [];
+  let query = supabaseAdmin.from("patients").select("phone, name").eq("clinic_id", clinicId);
+  if (phones) query = query.in("phone", phones);
+  const { data, error } = await query.order("created_at").limit(200);
   if (error) dbError("list patients", error);
   return data ?? [];
 }
 
-export async function createPatient(input: { phone: string; name: string | null }) {
+/** Opens a chat thread for a phone number; an existing patient is simply reused. */
+export async function createPatient(clinicId: string, input: { phone: string; name: string | null }) {
   const phone = input.phone.trim();
-  const { data } = await supabaseAdmin.from("patients").select("phone").eq("phone", phone).maybeSingle();
-  if (data) return fail("EXISTS", "A patient with that phone number already exists.");
-  const { error } = await supabaseAdmin.from("patients").insert({ phone, name: input.name?.trim() || null });
-  if (error) dbError("create patient", error);
+  await upsertPatient(clinicId, phone, input.name?.trim() || null);
   return { ok: true as const, phone };
 }
 
-export async function getPatient(phone: string) {
-  const { data } = await supabaseAdmin.from("patients").select("phone, name").eq("phone", phone).maybeSingle();
+export async function getPatient(clinicId: string, phone: string) {
+  const { data } = await supabaseAdmin.from("patients").select("phone, name").eq("clinic_id", clinicId).eq("phone", phone).maybeSingle();
   return data;
 }
 
-export async function listMessages(phone: string, limit = 200): Promise<ChatMessage[]> {
+export async function listMessages(clinicId: string, phone: string, limit = 200): Promise<ChatMessage[]> {
   const { data, error } = await supabaseAdmin
     .from("chat_messages")
-    .select("*")
+    .select("*").eq("clinic_id", clinicId)
     .eq("patient_phone", phone)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -738,7 +777,7 @@ export async function listMessages(phone: string, limit = 200): Promise<ChatMess
     .reverse();
 }
 
-export async function addMessage(
+export async function addMessage(clinicId: string, 
   phone: string,
   sender: ChatMessage["sender"],
   text: string,
@@ -746,14 +785,14 @@ export async function addMessage(
 ) {
   const { error } = await supabaseAdmin
     .from("chat_messages")
-    .insert({ patient_phone: phone, sender, text, metadata_json: metadata });
+    .insert({ clinic_id: clinicId, patient_phone: phone, sender, text, metadata_json: metadata });
   if (error) dbError("add message", error);
 }
 
 // ---------- emergency shift ----------
 
-export async function triggerEmergency(input: { scope: "FULL_DAY" | "SLOTS"; slots: string[]; reason: string }) {
-  const ctx = await loadContext();
+export async function triggerEmergency(clinicId: string, input: { scope: "FULL_DAY" | "SLOTS"; slots: string[]; reason: string }) {
+  const ctx = await loadContext(clinicId);
   const { days } = await loadRange(ctx, ctx.today, ctx.today);
   const day = days.get(ctx.today) as DayView;
   const remaining = day.slots.filter((s) => !s.past && !s.blocked);
@@ -765,6 +804,7 @@ export async function triggerEmergency(input: { scope: "FULL_DAY" | "SLOTS"; slo
   // One database call blocks the ranges and marks the affected bookings under the day lock,
   // so a booking made at the same moment is either caught here or refused as blocked.
   const { data, error } = await supabaseAdmin.rpc("clinic_trigger_emergency", {
+    p_clinic: clinicId,
     p_date: ctx.today,
     p_scope: input.scope,
     p_ranges: targets.map((s) => ({ start: s.start, end: s.end })),
@@ -777,6 +817,7 @@ export async function triggerEmergency(input: { scope: "FULL_DAY" | "SLOTS"; slo
   if (affected.length > 0) {
     const { error: messageError } = await supabaseAdmin.from("chat_messages").insert(
       affected.map((b) => ({
+        clinic_id: clinicId,
         patient_phone: b.patient_phone,
         sender: "SYSTEM_EMERGENCY",
         text:
@@ -798,25 +839,25 @@ export async function triggerEmergency(input: { scope: "FULL_DAY" | "SLOTS"; slo
     if (messageError) dbError("send emergency alerts", messageError);
     for (const phone of new Set(affected.map((b) => b.patient_phone))) {
       const first = affected.find((b) => b.patient_phone === phone);
-      await upsertPatient(phone, first?.patient_name ?? null);
+      await upsertPatient(clinicId, phone, first?.patient_name ?? null);
     }
   }
   return { ok: true as const, blockedSlots: targets.length, affected: affected.length };
 }
 
-export async function endEmergency(id: string) {
-  const { error } = await supabaseAdmin.from("emergency_events").update({ is_active: false }).eq("id", id);
+export async function endEmergency(clinicId: string, id: string) {
+  const { error } = await supabaseAdmin.from("emergency_events").update({ is_active: false }).eq("clinic_id", clinicId).eq("id", id);
   if (error) dbError("end emergency", error);
   return { ok: true as const };
 }
 
-export async function getEmergencyOverview() {
-  const ctx = await loadContext();
+export async function getEmergencyOverview(clinicId: string) {
+  const ctx = await loadContext(clinicId);
   const [range, eventsRes] = await Promise.all([
     loadRange(ctx, ctx.today, ctx.today),
     supabaseAdmin
       .from("emergency_events")
-      .select("*")
+      .select("*").eq("clinic_id", clinicId)
       .eq("date", ctx.today)
       .order("created_at", { ascending: false })
       .limit(20),
@@ -825,7 +866,7 @@ export async function getEmergencyOverview() {
   const events = eventsRes.data ?? [];
   const ids = events.map((e) => e.id);
   const affectedRes = ids.length
-    ? await supabaseAdmin.from("bookings").select("*").in("emergency_event_id", ids).order("slot_start_time")
+    ? await supabaseAdmin.from("bookings").select("*").eq("clinic_id", clinicId).in("emergency_event_id", ids).order("slot_start_time")
     : { data: [], error: null };
   if (affectedRes.error) dbError("list affected", affectedRes.error);
   const affected = (affectedRes.data ?? []) as Booking[];
@@ -872,21 +913,21 @@ export async function getEmergencyOverview() {
 }
 
 /** The patient tapped a button on the emergency alert in their chat. */
-export async function respondToEmergency(input: { booking_id: string; phone: string; action: "MOVE" | "CANCEL" }) {
-  const booking = await findBooking(input.booking_id);
+export async function respondToEmergency(clinicId: string, input: { booking_id: string; phone: string; action: "MOVE" | "CANCEL" }) {
+  const booking = await findBooking(clinicId, input.booking_id);
   if (!booking || booking.patient_phone !== input.phone) {
     return fail("NOT_FOUND", "That appointment could not be found.");
   }
   if (booking.status !== "PENDING_RESCHEDULE") {
     return fail("ALREADY_HANDLED", "This appointment has already been updated.");
   }
-  const ctx = await loadContext();
+  const ctx = await loadContext(clinicId);
 
   if (input.action === "CANCEL") {
-    await addMessage(input.phone, "PATIENT", "Cancel Appointment");
-    const result = await setBookingStatus({ booking_id: booking.id, status: "CANCELLED" });
+    await addMessage(clinicId, input.phone, "PATIENT", "Cancel Appointment");
+    const result = await setBookingStatus(clinicId, { booking_id: booking.id, status: "CANCELLED" });
     if (!result.ok) return result;
-    await addMessage(
+    await addMessage(clinicId, 
       input.phone,
       "AI",
       `Your appointment ${booking.token_code} has been cancelled. We're sorry again for the trouble — message us anytime to book a new slot. 🙏`,
@@ -907,15 +948,15 @@ export async function respondToEmergency(input: { booking_id: string; phone: str
     if (candidates.length >= 9) break;
   }
   for (const candidate of candidates) {
-    const result = await rescheduleAppointment({
+    const result = await rescheduleAppointment(clinicId, {
       booking_id: booking.id,
       new_date: candidate.date,
       new_slot_start_time: candidate.start,
       ignoreWindow: true,
     });
     if (result.ok) {
-      await addMessage(input.phone, "PATIENT", "Move to Next Available Day");
-      await addMessage(
+      await addMessage(clinicId, input.phone, "PATIENT", "Move to Next Available Day");
+      await addMessage(clinicId, 
         input.phone,
         "AI",
         `Done ✅ Your appointment ${booking.token_code} is now on *${formatDate(result.booking.date)}* at ` +
@@ -929,52 +970,33 @@ export async function respondToEmergency(input: { booking_id: string; phone: str
 
 // ---------- demo reset ----------
 
-export async function resetDemo() {
-  const all = "00000000-0000-0000-0000-000000000000";
+export async function resetDemo(clinicId: string) {
   const steps = await Promise.all([
-    supabaseAdmin.from("chat_messages").delete().neq("id", all),
-    supabaseAdmin.from("bookings").delete().neq("id", all),
-    supabaseAdmin.from("date_overrides").delete().neq("id", all),
-    supabaseAdmin.from("patients").delete().neq("phone", ""),
+    supabaseAdmin.from("chat_messages").delete().eq("clinic_id", clinicId),
+    supabaseAdmin.from("bookings").delete().eq("clinic_id", clinicId),
+    supabaseAdmin.from("date_overrides").delete().eq("clinic_id", clinicId),
+    supabaseAdmin.from("patients").delete().eq("clinic_id", clinicId),
   ]);
   for (const step of steps) if (step.error) dbError("reset", step.error);
-  const eventsRes = await supabaseAdmin.from("emergency_events").delete().neq("id", all);
+  const eventsRes = await supabaseAdmin.from("emergency_events").delete().eq("clinic_id", clinicId);
   if (eventsRes.error) dbError("reset emergencies", eventsRes.error);
 
-  await supabaseAdmin
-    .from("clinic_settings")
+  const settingsRes = await supabaseAdmin
+    .from("clinics")
     .update({ slot_duration_mins: 30, max_patients_per_slot: 3, booking_window_days: 7 })
-    .eq("id", 1);
-  await supabaseAdmin.from("weekly_schedules").upsert(
+    .eq("id", clinicId);
+  if (settingsRes.error) dbError("reset settings", settingsRes.error);
+  const weeklyRes = await supabaseAdmin.from("weekly_schedules").upsert(
     [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+      clinic_id: clinicId,
       day_of_week: d,
       is_open: true,
       shifts_json: DEFAULT_SHIFTS as unknown as Json[],
     })),
+    { onConflict: "clinic_id,day_of_week" },
   );
-  await supabaseAdmin.from("patients").insert([
-    { phone: "+91-9876543210", name: "Rahul Verma" },
-    { phone: "+91-9876500001", name: "Priya Nair" },
-  ]);
-
-  const { today } = await loadContext();
-  const samples = [
-    { patient_name: "Anita Desai", patient_phone: "+91-9820011223", start: "10:30", end: "11:00", source: "WALK_IN", status: "CHECKED_IN" },
-    { patient_name: "Rahul Verma", patient_phone: "+91-9876543210", start: "11:30", end: "12:00", source: "AI_WHATSAPP", status: "CONFIRMED" },
-    { patient_name: "Vikram Singh", patient_phone: "+91-9811144556", start: "17:30", end: "18:00", source: "AI_WHATSAPP", status: "CONFIRMED" },
-    { patient_name: "Priya Nair", patient_phone: "+91-9876500001", start: "17:30", end: "18:00", source: "AI_WHATSAPP", status: "CONFIRMED" },
-  ];
-  const { error } = await supabaseAdmin.from("bookings").insert(
-    samples.map((s) => ({
-      patient_name: s.patient_name,
-      patient_phone: s.patient_phone,
-      date: today,
-      slot_start_time: s.start,
-      slot_end_time: s.end,
-      source: s.source,
-      status: s.status,
-    })),
-  );
+  if (weeklyRes.error) dbError("reset schedule", weeklyRes.error);
+  const { error } = await supabaseAdmin.rpc("clinic_seed_samples", { p_clinic: clinicId });
   if (error) dbError("reseed bookings", error);
   return { ok: true as const };
 }

@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 type Duration = 30 | 60 | 90;
 type Window = 0 | 3 | 7 | 14;
-type Form = { duration: Duration; max: number; window: Window; weekly: WeeklyDay[] };
+type Form = { name: string; doctorName: string; duration: Duration; max: number; window: Window; weekly: WeeklyDay[] };
 
 const DURATIONS: Duration[] = [30, 60, 90];
 const WINDOWS: { value: Window; label: string }[] = [
@@ -36,6 +36,8 @@ export function withBothShifts(shifts: Shift[]): Shift[] {
 }
 
 function validate(form: Form): string | null {
+  if (form.name.trim().length < 2) return "Enter the clinic name.";
+  if (form.doctorName.trim().length < 2) return "Enter the doctor's name.";
   if (!Number.isInteger(form.max) || form.max < 1 || form.max > 10) return "Max patients per slot must be between 1 and 10.";
   for (const day of form.weekly) {
     if (!day.is_open) continue;
@@ -63,6 +65,8 @@ export function ScheduleTab() {
   useEffect(() => {
     if (!data || dirty) return;
     setForm({
+      name: data.settings.name,
+      doctorName: data.settings.doctor_name,
       duration: (DURATIONS.find((d) => d === data.settings.slot_duration_mins) ?? 30) as Duration,
       max: data.settings.max_patients_per_slot,
       window: (WINDOWS.find((w) => w.value === data.settings.booking_window_days)?.value ?? 7) as Window,
@@ -104,6 +108,8 @@ export function ScheduleTab() {
     }
     try {
       const result = await save.mutateAsync({
+        name: form.name.trim(),
+        doctor_name: form.doctorName.trim(),
         slot_duration_mins: form.duration,
         max_patients_per_slot: form.max,
         booking_window_days: form.window,
@@ -124,6 +130,21 @@ export function ScheduleTab() {
 
   return (
     <div className="grid gap-4">
+      <section className="grid gap-4 rounded-xl border border-border bg-card p-4 shadow-soft sm:grid-cols-2">
+        <div className="grid content-start gap-1.5">
+          <Label htmlFor="clinic-name">Clinic name</Label>
+          <Input id="clinic-name" value={form.name} maxLength={80} onChange={(e) => update({ name: e.target.value })} />
+        </div>
+        <div className="grid content-start gap-1.5">
+          <Label htmlFor="doctor-name">Doctor name</Label>
+          <Input
+            id="doctor-name"
+            value={form.doctorName}
+            maxLength={80}
+            onChange={(e) => update({ doctorName: e.target.value })}
+          />
+        </div>
+      </section>
       <section className="grid gap-4 rounded-xl border border-border bg-card p-4 shadow-soft sm:grid-cols-3">
         <div className="grid content-start gap-1.5">
           <Label id="duration-label">Slot duration</Label>

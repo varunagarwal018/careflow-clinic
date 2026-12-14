@@ -15,6 +15,13 @@
       "when": 1797138887042,
       "tag": "0001_clinic_atomic_emergency_and_capacity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797218072832,
+      "tag": "0002_multi_clinic_accounts",
+      "breakpoints": true
     }
   ]
 }

@@ -102,6 +102,7 @@ function Bubble({
 }
 
 export function ChatPanel({
+  slug,
   phone,
   patients,
   onPhoneChange,
@@ -110,6 +111,7 @@ export function ChatPanel({
   timezone,
   className,
 }: {
+  slug: string;
   phone: string;
   patients: Patient[];
   onPhoneChange: (phone: string) => void;
@@ -119,7 +121,7 @@ export function ChatPanel({
   className?: string;
 }) {
   const queryClient = useQueryClient();
-  const { data: messages = [], isPending: loadingMessages } = useQuery(chatQuery(phone));
+  const { data: messages = [], isPending: loadingMessages } = useQuery(chatQuery(slug, phone));
   const { data: aiStatus } = useQuery(aiStatusQuery());
   const send = useClinicMutation(sendChatFn);
   const respond = useClinicMutation(respondEmergencyFn);
@@ -142,7 +144,7 @@ export function ChatPanel({
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, isTyping, phone, visibleFailure]);
 
-  const key = useMemo(() => chatQuery(phone).queryKey, [phone]);
+  const key = useMemo(() => chatQuery(slug, phone).queryKey, [slug, phone]);
 
   async function sendMessage(text: string, retry = false) {
     const trimmed = text.trim();
@@ -165,7 +167,7 @@ export function ChatPanel({
       ]);
     }
     try {
-      const result = await send.mutateAsync({ phone: target, text: trimmed, retry });
+      const result = await send.mutateAsync({ slug, phone: target, text: trimmed, retry });
       if (!result.ok) {
         setFailure({ phone: target, text: trimmed, message: result.message, stored: result.error !== "NO_KEY" });
       }
@@ -178,7 +180,7 @@ export function ChatPanel({
 
   async function respondToAlert(bookingId: string, action: "MOVE" | "CANCEL") {
     try {
-      const result = await respond.mutateAsync({ booking_id: bookingId, phone, action });
+      const result = await respond.mutateAsync({ slug, booking_id: bookingId, phone, action });
       if (!result.ok) toast.error(result.message);
     } catch {
       toast.error("That did not go through. Please try again.");
@@ -192,11 +194,7 @@ export function ChatPanel({
       return;
     }
     try {
-      const result = await createPatient.mutateAsync({ phone: cleaned, name: newName.trim() || null });
-      if (!result.ok) {
-        toast.error(result.message);
-        return;
-      }
+      const result = await createPatient.mutateAsync({ slug, phone: cleaned, name: newName.trim() || null });
       onPhoneChange(result.phone);
       setNewOpen(false);
       setNewName("");
@@ -413,7 +411,7 @@ export function ChatPanel({
           <DialogHeader>
             <DialogTitle>New patient</DialogTitle>
             <DialogDescription>
-              Start a fresh WhatsApp thread. Leave the name empty to show the assistant asking for it.
+              Start a WhatsApp thread for another number. Leave the name empty and the assistant will ask for it.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">

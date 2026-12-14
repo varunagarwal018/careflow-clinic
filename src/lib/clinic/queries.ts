@@ -7,6 +7,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   getAiStatusFn,
   getChatFn,
+  getClinicPublicFn,
   getDashboardFn,
   getEmergencyFn,
   getScheduleFn,
@@ -24,17 +25,24 @@ export const dashboardQuery = (date: string | null) =>
     refetchInterval: LIVE_INTERVAL_MS,
   });
 
-export const patientsQuery = () =>
+export const clinicPublicQuery = (slug: string) =>
   queryOptions({
-    queryKey: ["clinic", "patients"],
-    queryFn: () => listPatientsFn(),
+    queryKey: ["clinic", "public", slug],
+    queryFn: () => getClinicPublicFn({ data: { slug } }),
+    staleTime: 60_000,
+  });
+
+export const patientsQuery = (slug: string, phones: string[]) =>
+  queryOptions({
+    queryKey: ["clinic", "patients", slug, phones],
+    queryFn: () => listPatientsFn({ data: { slug, phones } }),
     refetchInterval: LIVE_INTERVAL_MS * 2,
   });
 
-export const chatQuery = (phone: string) =>
+export const chatQuery = (slug: string, phone: string) =>
   queryOptions({
-    queryKey: ["clinic", "chat", phone],
-    queryFn: () => getChatFn({ data: { phone } }),
+    queryKey: ["clinic", "chat", slug, phone],
+    queryFn: () => getChatFn({ data: { slug, phone } }),
     refetchInterval: LIVE_INTERVAL_MS,
   });
 

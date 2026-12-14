@@ -85,15 +85,15 @@ function str(value: unknown): string {
 export async function executeTool(
   name: string,
   args: Record<string, unknown>,
-  session: { phone: string },
+  session: { clinicId: string; phone: string },
 ): Promise<Record<string, unknown>> {
   switch (name) {
     case "get_clinic_info":
-      return getClinicInfo();
+      return getClinicInfo(session.clinicId);
     case "get_available_slots":
-      return getAvailableSlots(str(args["date"]));
+      return getAvailableSlots(session.clinicId, str(args["date"]));
     case "book_appointment": {
-      const result = await bookAppointment({
+      const result = await bookAppointment(session.clinicId, {
         patient_name: str(args["patient_name"]),
         patient_phone: session.phone,
         date: str(args["date"]),
@@ -113,7 +113,7 @@ export async function executeTool(
       };
     }
     case "get_patient_bookings": {
-      const bookings = await getPatientBookings(session.phone);
+      const bookings = await getPatientBookings(session.clinicId, session.phone);
       return {
         patient_phone: session.phone,
         bookings: bookings.map((b) => ({
@@ -130,7 +130,7 @@ export async function executeTool(
       };
     }
     case "reschedule_appointment": {
-      const result = await rescheduleAppointment({
+      const result = await rescheduleAppointment(session.clinicId, {
         booking_id: str(args["booking_id"]),
         new_date: str(args["new_date"]),
         new_slot_start_time: str(args["new_slot_start_time"]),
@@ -148,7 +148,7 @@ export async function executeTool(
       };
     }
     case "cancel_appointment": {
-      const result = await cancelAppointment({ booking_id: str(args["booking_id"]), phone: session.phone });
+      const result = await cancelAppointment(session.clinicId, { booking_id: str(args["booking_id"]), phone: session.phone });
       if (!result.ok) return { success: false, ...result };
       return { success: true, booking_id: result.booking.token_code, status: "CANCELLED" };
     }

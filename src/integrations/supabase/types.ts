@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       bookings: {
         Row: {
+          clinic_id: string
           created_at: string
           date: string
           emergency_event_id: string | null
@@ -32,6 +33,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          clinic_id: string
           created_at?: string
           date: string
           emergency_event_id?: string | null
@@ -47,6 +49,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          clinic_id?: string
           created_at?: string
           date?: string
           emergency_event_id?: string | null
@@ -63,6 +66,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "bookings_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "bookings_emergency_event_id_fkey"
             columns: ["emergency_event_id"]
             isOneToOne: false
@@ -73,6 +83,7 @@ export type Database = {
       }
       chat_messages: {
         Row: {
+          clinic_id: string
           created_at: string
           id: string
           metadata_json: NonNullable<Json>
@@ -82,6 +93,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          clinic_id: string
           created_at?: string
           id?: string
           metadata_json?: NonNullable<Json>
@@ -90,6 +102,7 @@ export type Database = {
           text: string
         }
         Update: {
+          clinic_id?: string
           created_at?: string
           id?: string
           metadata_json?: NonNullable<Json>
@@ -97,7 +110,15 @@ export type Database = {
           sender?: string
           text?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "chat_messages_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       clinic_settings: {
         Row: {
@@ -133,8 +154,52 @@ export type Database = {
         }
         Relationships: []
       }
+      clinics: {
+        Row: {
+          booking_window_days: number
+          created_at: string
+          doctor_name: string
+          id: string
+          max_patients_per_slot: number
+          name: string
+          owner_id: string | null
+          slot_duration_mins: number
+          slug: string
+          timezone: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          booking_window_days?: number
+          created_at?: string
+          doctor_name: string
+          id?: string
+          max_patients_per_slot?: number
+          name: string
+          owner_id?: string | null
+          slot_duration_mins?: number
+          slug: string
+          timezone?: string
+          updated_at?: string
+        }
+        Update: {
+          booking_window_days?: number
+          created_at?: string
+          doctor_name?: string
+          id?: string
+          max_patients_per_slot?: number
+          name?: string
+          owner_id?: string | null
+          slot_duration_mins?: number
+          slug?: string
+          timezone?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       date_overrides: {
         Row: {
+          clinic_id: string
           created_at: string
           custom_shifts_json: Json | null
           date: string
@@ -144,6 +209,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          clinic_id: string
           created_at?: string
           custom_shifts_json?: Json | null
           date: string
@@ -152,6 +218,7 @@ export type Database = {
           note?: string
         }
         Update: {
+          clinic_id?: string
           created_at?: string
           custom_shifts_json?: Json | null
           date?: string
@@ -159,12 +226,21 @@ export type Database = {
           is_closed?: boolean
           note?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "date_overrides_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       emergency_events: {
         Row: {
           blocked_ranges: NonNullable<Json>
           blocked_slots: NonNullable<Json>
+          clinic_id: string
           created_at: string
           date: string
           id: string
@@ -176,6 +252,7 @@ export type Database = {
         Insert: {
           blocked_ranges?: NonNullable<Json>
           blocked_slots?: NonNullable<Json>
+          clinic_id: string
           created_at?: string
           date: string
           id?: string
@@ -186,6 +263,7 @@ export type Database = {
         Update: {
           blocked_ranges?: NonNullable<Json>
           blocked_slots?: NonNullable<Json>
+          clinic_id?: string
           created_at?: string
           date?: string
           id?: string
@@ -193,45 +271,75 @@ export type Database = {
           reason?: string
           scope?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "emergency_events_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       patients: {
         Row: {
+          clinic_id: string
           created_at: string
           name: string | null
           phone: string
         }
         ComputedFields: never
         Insert: {
+          clinic_id: string
           created_at?: string
           name?: string | null
           phone: string
         }
         Update: {
+          clinic_id?: string
           created_at?: string
           name?: string | null
           phone?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "patients_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       weekly_schedules: {
         Row: {
+          clinic_id: string
           day_of_week: number
           is_open: boolean
           shifts_json: NonNullable<Json>
         }
         ComputedFields: never
         Insert: {
+          clinic_id: string
           day_of_week: number
           is_open?: boolean
           shifts_json?: NonNullable<Json>
         }
         Update: {
+          clinic_id?: string
           day_of_week?: number
           is_open?: boolean
           shifts_json?: NonNullable<Json>
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "weekly_schedules_clinic_id_fkey"
+            columns: ["clinic_id"]
+            isOneToOne: false
+            referencedRelation: "clinics"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
@@ -240,6 +348,7 @@ export type Database = {
     Functions: {
       clinic_book: {
         Args: {
+          p_clinic: string
           p_date: string
           p_end: string
           p_name: string
@@ -249,20 +358,37 @@ export type Database = {
         }
         Returns: Json
       }
-      clinic_move: {
-        Args: { p_date: string; p_end: string; p_id: string; p_start: string }
+      clinic_ensure: {
+        Args: { p_doctor: string; p_name: string; p_owner: string }
         Returns: Json
       }
+      clinic_move: {
+        Args: {
+          p_clinic: string
+          p_date: string
+          p_end: string
+          p_id: string
+          p_start: string
+        }
+        Returns: Json
+      }
+      clinic_seed_samples: { Args: { p_clinic: string }; Returns: undefined }
       clinic_set_status: {
-        Args: { p_id: string; p_status: string }
+        Args: { p_clinic: string; p_id: string; p_status: string }
         Returns: Json
       }
       clinic_slot_blocked: {
-        Args: { p_date: string; p_end: string; p_start: string }
+        Args: {
+          p_clinic: string
+          p_date: string
+          p_end: string
+          p_start: string
+        }
         Returns: boolean
       }
       clinic_trigger_emergency: {
         Args: {
+          p_clinic: string
           p_date: string
           p_ranges: Json
           p_reason: string
